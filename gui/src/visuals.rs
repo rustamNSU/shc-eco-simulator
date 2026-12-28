@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use simulator::{BuildingType, Simulator, StockpileResource};
 
-use crate::{BuildingBoundary, MapMarker, OccupiedCellVisual};
+use crate::{BuildingBoundary, MapMarker, OccupiedCellVisual, editor_state::DragPreview};
 
 pub fn building_color(building_type: BuildingType) -> slint::Color {
     match building_type {
@@ -24,15 +24,19 @@ pub fn build_occupied_cells(simulator: &Simulator) -> Vec<OccupiedCellVisual> {
     let mut cells = Vec::new();
 
     for building in simulator.buildings() {
-        let color = building_color(building.building_type);
         for (x, y) in building.occupied_cells() {
-            let color = if building.building_type == BuildingType::WheatFarm
+            let base_color = if building.building_type == BuildingType::WheatFarm
                 && x < building.x + 3
                 && y >= building.y + 6
             {
                 slint::Color::from_rgb_u8(132, 92, 55)
             } else {
-                color
+                building_color(building.building_type)
+            };
+            let color = if building.anchored {
+                slint::Color::from_argb_u8(230, 217, 70, 239)
+            } else {
+                base_color
             };
             cells.push(OccupiedCellVisual { x, y, color });
         }
@@ -52,6 +56,24 @@ pub fn build_occupied_cells(simulator: &Simulator) -> Vec<OccupiedCellVisual> {
     cells
 }
 
+pub fn build_anchor_markers(simulator: &Simulator) -> Vec<MapMarker> {
+    let mut result = Vec::new();
+    let anchor_color = slint::Color::from_argb_u8(230, 217, 70, 239);
+    for building in simulator.buildings() {
+        if !building.anchored {
+            continue;
+        }
+        result.push(MapMarker {
+            x: building.x,
+            y: building.y,
+            text: "⚓".into(),
+            color: slint::Color::from_rgb_u8(255, 255, 255),
+            bg: anchor_color,
+        });
+    }
+    result
+}
+
 pub fn build_preview_cells(cells: &[(i32, i32)]) -> Vec<OccupiedCellVisual> {
     let mut result = Vec::with_capacity(cells.len());
     let color = slint::Color::from_argb_u8(150, 130, 130, 130);
@@ -65,6 +87,45 @@ pub fn build_preview_cells(cells: &[(i32, i32)]) -> Vec<OccupiedCellVisual> {
     }
 
     result
+}
+
+pub fn build_drag_cells(preview: &DragPreview) -> Vec<OccupiedCellVisual> {
+    let color = if preview.blocked {
+        slint::Color::from_argb_u8(190, 220, 40, 40)
+    } else {
+        let base = building_color(preview.building_type);
+        slint::Color::from_argb_u8(190, base.red(), base.green(), base.blue())
+    };
+
+    preview
+        .cells
+        .iter()
+        .map(|(x, y)| OccupiedCellVisual {
+            x: *x,
+            y: *y,
+            color,
+        })
+        .collect()
+}
+
+pub fn build_drag_boundaries(preview: &DragPreview) -> Vec<BuildingBoundary> {
+    let mut edges = BTreeSet::new();
+    append_boundary_edges(
+        &mut edges,
+        preview.x,
+        preview.y,
+        preview.width,
+        preview.height,
+    );
+
+    edges
+        .into_iter()
+        .map(|edge| BuildingBoundary {
+            x: edge.x,
+            y: edge.y,
+            horizontal: edge.horizontal,
+        })
+        .collect()
 }
 
 pub fn build_building_boundaries(simulator: &Simulator) -> Vec<BuildingBoundary> {
@@ -151,17 +212,28 @@ fn append_boundary_edges(
 
 pub fn build_anchor_labels(simulator: &Simulator) -> Vec<MapMarker> {
     let mut result = Vec::new();
-
     for building in simulator.buildings() {
+        let (text, color, bg) = if building.anchored {
+            (
+                format!("⚓{}", building.id),
+                slint::Color::from_rgb_u8(255, 255, 255),
+                slint::Color::from_argb_u8(230, 217, 70, 239),
+            )
+        } else {
+            (
+                building.id.to_string(),
+                slint::Color::from_rgb_u8(20, 20, 20),
+                slint::Color::from_argb_u8(0, 0, 0, 0),
+            )
+        };
         result.push(MapMarker {
             x: building.x,
             y: building.y,
-            text: building.id.to_string().into(),
-            color: slint::Color::from_rgb_u8(20, 20, 20),
-            bg: slint::Color::from_argb_u8(0, 0, 0, 0),
+            text: text.into(),
+            color,
+            bg,
         });
     }
-
     result
 }
 
